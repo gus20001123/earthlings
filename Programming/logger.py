@@ -1,52 +1,76 @@
-import krpc
+"""Получение телеметрии kRPC и запись полёта в CSV."""
+import csv
 import math
+import time
+from contextlib import contextmanager
 
-# Создание файлов для записи данных
-speed_file = open("speed_data.txt", "w")
-altitude_file = open("altitude_data.txt", "w")
-mass_file = open("mass_data.txt", "w")
-speed_ox_file = open("speed_ox_data.txt", "w")
-speed_oy_file = open("speed_oy_data.txt", "w")
+from guidance import norm, radial_speed
 
-# Создание полезных переменных потока
-conn = krpc.connect(name="My project")
-vessel = conn.space_center.active_vessel
-engines = vessel.parts.engines
-altitude = conn.add_stream(getattr, vessel.flight(), "mean_altitude")
-launch_time = conn.add_stream(getattr, engines[5], "active")
-current_time = conn.add_stream(getattr, conn.space_center, "ut")
 
-while not launch_time():
-    pass
+@contextmanager
+def open_log():
+    """Создаём журнал на один полёт и закрываем даже при ошибке."""
+    log_name = time.strftime("telemetry_%Y%m%d_%H%M%S.csv")
+    with open(log_name, "w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow([
+            "t_s", "phase", "height_m", "mass_kg", "surface_speed_m_s",
+            "orbital_speed_m_s", "radial_speed_m_s", "tangential_speed_m_s",
+            "rx_m", "ry_m", "rz_m", "vx_m_s", "vy_m_s", "vz_m_s",
+            "pitch_deg", "heading_deg", "target_pitch_deg", "throttle_cmd",
+            "thrust_N", "isp_s", "density_kg_m3", "q_Pa", "drag_N",
+            "apoapsis_m", "periapsis_m", "eccentricity",
+        ])
+        yield writer, file
 
-mission_start_time = conn.space_center.ut
-actual_time = mission_start_time
-while True:
-    if current_time() - actual_time >= 0.01:
-        actual_time = current_time()
-        time_flight = actual_time - mission_start_time
-        if time_flight >= 400:
-            break
 
-        angle = vessel.flight().pitch
-        velocity = vessel.flight(vessel.orbit.body.reference_frame).speed
+def make_streams(conn, vessel, body):
+    # Скорость относительно атмосферы и инерциальная скорость — разные.
+    inertial = body.non_rotating_reference_frame
+    surface = vessel.flight(body.reference_frame)
+    local = vessel.flight()
+    orbit = vessel.orbit
+    return {
+        "ut": conn.add_stream(getattr, conn.space_center, "ut"),
+        "h": conn.add_stream(getattr, local, "mean_altitude"),
+        "mass": conn.add_stream(getattr, vessel, "mass"),
+        "surface_speed": conn.add_stream(getattr, surface, "speed"),
+        "r": conn.add_stream(vessel.position, inertial),
+        "v": conn.add_stream(vessel.velocity, inertial),
+        "pitch": conn.add_stream(getattr, local, "pitch"),
+        "heading": conn.add_stream(getattr, local, "heading"),
+        "thrust": conn.add_stream(getattr, vessel, "thrust"),
+        "isp": conn.add_stream(getattr, vessel, "specific_impulse"),
+        "rho": conn.add_stream(getattr, surface, "atmosphere_density"),
+        "q": conn.add_stream(getattr, surface, "dynamic_pressure"),
+        "drag": conn.add_stream(getattr, surface, "drag"),
+        "ap": conn.add_stream(getattr, orbit, "apoapsis_altitude"),
+        "pe": conn.add_stream(getattr, orbit, "periapsis_altitude"),
+        "e": conn.add_stream(getattr, orbit, "eccentricity"),
+    }
 
-        speed_ox_file.write(
-            f"{time_flight} {(math.cos(math.radians(angle))) * velocity}\n"
-        )
-        speed_ox_file.flush()
 
-        speed_oy_file.write(
-            f"{time_flight} {(math.sin(math.radians(angle))) * velocity}\n"
-        )
-        speed_oy_file.flush()
+def read_state(streams):
+    state = {key: stream() for key, stream in streams.items()}
+    state["v_r"] = radial_speed(state["r"], state["v"])
+    state["v_orbit"] = norm(state["v"])
+    state["v_t"] = math.sqrt(
+        max(0, state["v_orbit"] ** 2 - state["v_r"] ** 2)
+    )
+    state["drag"] = norm(state["drag"])
+    return state
 
-        speed_file.write(f"{time_flight} {velocity}\n")
-        speed_file.flush()
 
-        mass_file.write(f"{time_flight} {vessel.mass}\n")
-        mass_file.flush()
+def remove_streams(streams):
+    for stream in streams.values():
+        stream.remove()
 
-        altitude_file.write(f"{time_flight} {round(altitude(), 3)}\n")
-        altitude_file.flush()
-print("Данные записаны в файлы, конец записи")
+
+def write_log(writer, state, start, phase, pitch, throttle):
+    writer.writerow([
+        state["ut"] - start, phase, state["h"], state["mass"],
+        state["surface_speed"], state["v_orbit"], state["v_r"], state["v_t"],
+        *state["r"], *state["v"], state["pitch"], state["heading"],
+        pitch, throttle, state["thrust"], state["isp"], state["rho"],
+        state["q"], state["drag"], state["ap"], state["pe"], state["e"],
+    ])
