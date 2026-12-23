@@ -9,10 +9,8 @@ THROTTLE_SPEED = 500.0
 TARGET_AP = 120_000.0
 TARGET_PE = 75_000.0
 CUTOFF_MARGIN = 1_000.0
-
-
-def clamp(value, lower, upper):
-    return max(lower, min(upper, value))
+# Выбран по серии численных расчётов (см. study.py).
+SECOND_STAGE_PITCH = -28.0
 
 
 def norm(vector):
@@ -30,13 +28,6 @@ def first_stage(height, speed, pitch, throttle):
     if height >= TURN_HEIGHT:
         pitch = 45.0
     return pitch, throttle
-
-
-def second_stage_pitch(height, vertical_speed):
-    # Хотим постепенно приблизиться к высоте 120 км,
-    # одновременно уменьшая скорость подъёма.
-    desired_speed = clamp(0.012 * (TARGET_AP - height), -300, 500)
-    return clamp(0.10 * (desired_speed - vertical_speed), -35, 30)
 
 
 def second_stage_throttle(apoapsis, periapsis):
@@ -58,9 +49,10 @@ def stable_orbit(apoapsis, periapsis, eccentricity, margin=0):
 
 def self_test():
     assert radial_speed((0, 10, 0), (3, 4, 0)) == 4
-    assert second_stage_pitch(60_500, 1000) == -35
-    assert second_stage_pitch(120_000, 0) == 0
-    assert second_stage_pitch(100_000, -1000) == 30
+    assert first_stage(100, 50, 90, 1) == (90, 1)
+    assert first_stage(20000, 500, 90, 1) == (90, 0.55)
+    assert first_stage(30000, 700, 90, 0.55) == (45, 0.55)
+    assert SECOND_STAGE_PITCH == -28.0
     assert second_stage_throttle(115_000, 68_000) == 0.20
     assert second_stage_throttle(115_000, 60_000) == 0.55
     assert stable_orbit(120_000, 75_000, 0.032)

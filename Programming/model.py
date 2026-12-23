@@ -87,8 +87,7 @@ def simulate(dt=0.01):
         if phase == 2:
             if e >= 1:
                 raise ValueError("Незамкнутая орбита")
-            vr = pilot.radial_speed((x, y), (vx, vy))
-            pitch = pilot.second_stage_pitch(h, vr)
+            pitch = pilot.SECOND_STAGE_PITCH
             u = pilot.second_stage_throttle(ap, pe)
             if u == 0.2:
                 events.setdefault("fine", t)

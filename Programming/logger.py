@@ -10,7 +10,7 @@ from guidance import norm, radial_speed
 @contextmanager
 def open_log():
     """Создаём журнал на один полёт и закрываем даже при ошибке."""
-    log_name = time.strftime("telemetry_%Y%m%d_%H%M%S.csv")
+    log_name = time.strftime("telemetry_fixed_%Y%m%d_%H%M%S.csv")
     with open(log_name, "w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow([

@@ -12,7 +12,7 @@ except ModuleNotFoundError as exc:
 
 from guidance import (
     HEADING, TARGET_PE, SEPARATION_HEIGHT, CUTOFF_MARGIN,
-    first_stage, second_stage_pitch, second_stage_throttle, stable_orbit,
+    first_stage, SECOND_STAGE_PITCH, second_stage_throttle, stable_orbit,
 )
 from logger import make_streams, read_state, remove_streams, open_log, write_log
 
@@ -115,12 +115,8 @@ def activate_stage(sc, vessel, stage_number, message):
 def run_mission(check_only=False, inspect=False, deploy=False):
     if krpc is None:
         raise SystemExit("Установите клиент: python -m pip install krpc")
-    conn = krpc.connect(
-        name="VARKT Sputnik-1",
-        address="127.0.0.1",
-        rpc_port=50000,
-        stream_port=50001,
-    )
+    # Используем стандартный порт kRPC (50000).
+    conn = krpc.connect(name="VARKT Sputnik-1", address="127.0.0.1")
     sc = conn.space_center
     vessel = sc.active_vessel
     streams = {}
@@ -189,11 +185,11 @@ def run_mission(check_only=False, inspect=False, deploy=False):
             vessel.control.throttle = throttle
             streams = make_streams(conn, vessel, body)
             s = read_state(streams)
-            pitch = second_stage_pitch(s["h"], s["v_r"])
+            pitch = SECOND_STAGE_PITCH
             ap = prepare_autopilot(vessel, pitch)
             file.flush()
 
-            # II. Разгон центральным блоком и коррекция высоты.
+            # II. Разгон центральным блоком с постоянным тангажем.
             while True:
                 s = read_state(streams)
                 check_flight_time(s, start, wall_start)
@@ -204,7 +200,6 @@ def run_mission(check_only=False, inspect=False, deploy=False):
                     write_log(writer, s, start, "cutoff", pitch, 0)
                     print("Целевые высоты с запасом достигнуты. Двигатели выключены.")
                     break
-                pitch = second_stage_pitch(s["h"], s["v_r"])
                 throttle = second_stage_throttle(s["ap"], s["pe"])
                 ap.target_pitch_and_heading(pitch, HEADING)
                 vessel.control.throttle = throttle
