@@ -39,6 +39,8 @@ def rhs(z, phase, pitch, u):
     drag = 0.5 * rho * 1.57 * math.hypot(wx, wy)
     flow, thrust = engine(h, phase, u)
     beta = math.radians(pitch)
+    # sin(phi) = x/r, cos(phi) = y/r. Раскрываем разность beta - phi.
+    # В сопротивлении w*cos(gamma)=wx и w*sin(gamma)=wy.
     radial = thrust*math.sin(beta)
     tangent = thrust*math.cos(beta)
     ax = ((radial*x+tangent*y)/r - drag*wx)/m - MU*x/r**3
@@ -126,23 +128,28 @@ def compare(rows, files):
             name = Path(path).stem
             with open(path, encoding="utf-8-sig") as file:
                 data = np.array([[float(r[k]) for k in FIELDS] for r in csv.DictReader(file)
-                                 if r["phase"] in ("I", "II", "cutoff")])
+                                 if r["phase"] in ("I", "II")])
             if not len(data):
                 raise ValueError("Нет данных участка выведения")
             data = data[(data[:, 0]>=0) & (data[:, 0]<=model[-1, 0])]
             if not len(data):
                 raise ValueError("Нет общего интервала времени")
+            # В отчёте сравниваются 1407 записей активных участков I и II.
+            # На графике скорость относительно поверхности. В таблице нужны обе.
+            for j, label in [(1, labels[0]), (2, labels[1]),
+                             (3, "Инерциальная скорость, м/с"), (4, labels[2]),
+                             (5, labels[3]), (6, labels[4]), (7, labels[5])]:
+                scale = 1 if j in (2, 3) else 1000
+                err = (data[:, j]-np.interp(data[:, 0], model[:, 0], model[:, j]))/scale
+                err = err[np.isfinite(err)]
+                if len(err):
+                    metrics.append([name, label, len(err), np.mean(abs(err)), np.sqrt(np.mean(err**2))])
         for ax, j, label in zip(axes.flat, (1, 2, 4, 5, 6, 7), labels):
             scale = 1 if j == 2 else 1000
             ax.plot(data[:, 0], data[:, j]/scale, label=name, lw=1.6)
             ax.set_title(label, fontsize=11)
             ax.grid(alpha=0.25)
             ax.set_xlabel("Время, с")
-            if path:
-                err = (data[:, j]-np.interp(data[:, 0], model[:, 0], model[:, j]))/scale
-                err = err[np.isfinite(err)]
-                if len(err):
-                    metrics.append([name, label, len(err), np.mean(abs(err)), np.sqrt(np.mean(err**2))])
     axes.flat[0].legend(fontsize=8)
     fig.savefig("flight.png", dpi=210)
     if metrics:
